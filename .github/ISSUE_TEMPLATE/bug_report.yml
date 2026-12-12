@@ -1,0 +1,41 @@
+name: Bug report
+description: Something in AskaLogistics doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please report mod bugs **here only** – the ASKA developers
+        [ask not to get bug reports from modded games](https://steamcommunity.com/app/1898300/discussions/0/687490526750995490/).
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I will not report this bug to Sand Sailor Studio while the mod is installed.
+          required: true
+        - label: I use the latest release.
+  - type: input
+    id: version
+    attributes:
+      label: Mod version
+      description: Shown in the F8 panel header, e.g. v0.3.3
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Paste the end of `BepInEx/LogOutput.log` (and `BepInEx/ErrorLog.log` if it exists).
+      render: text
+  - type: dropdown
+    id: mp
+    attributes:
+      label: Game mode
+      options: [Single player, Multiplayer host, Multiplayer client]
