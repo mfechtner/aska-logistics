@@ -30,5 +30,7 @@ Copy `src/AskaLogistics/bin/Release/AskaLogistics.dll` to `<ASKA>/BepInEx/plugin
 ## License of contributions
 
 This project is licensed under [PolyForm Noncommercial 1.0.0](LICENSE.md). By opening a pull request you agree that
-your contribution is licensed under the same terms **and** that the maintainer (@mfechtner) may also license it,
-as part of this project, under other terms – including commercial licenses.
+your contribution is licensed under the same terms.
+
+Please don't report bugs to the ASKA developers from a modded game – they
+[ask for that](https://steamcommunity.com/app/1898300/discussions/0/687490526750995490/). Mod bugs go to this repo's issues.

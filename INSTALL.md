@@ -48,6 +48,12 @@ Takes about 5 minutes. Saves stay compatible: you can remove the mod at any time
 - **Game updates:** if a game update breaks a feature, only that feature turns off. The game plays normally, and F8 shows "⚠ … is off".
 - **No internet:** the mod sends nothing anywhere and opens no ports.
 
+## Found a bug?
+
+- Report it in this mod's GitHub issues, not to the ASKA developers.
+- Before reporting anything to Sand Sailor Studio, remove the mod and check the bug still happens – they
+  [ask not to get bug reports from modded games](https://steamcommunity.com/app/1898300/discussions/0/687490526750995490/).
+
 ## Remove
 
 - **Mod only:** delete `BepInEx\plugins\AskaLogistics.dll`.

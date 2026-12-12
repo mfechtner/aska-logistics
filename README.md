@@ -17,12 +17,16 @@ Download the zip from [Releases](../../releases) and follow [INSTALL.md](INSTALL
 
 ## Problems or ideas?
 
-Open an [issue](../../issues). Include `BepInEx/LogOutput.log` if something breaks.
+Open an [issue](../../issues) here. Include `BepInEx/LogOutput.log` if something breaks.
+
+**Please don't report bugs to Sand Sailor Studio while this mod is installed.** The ASKA developers allow mods but
+[ask not to receive bug reports from modded games](https://steamcommunity.com/app/1898300/discussions/0/687490526750995490/).
+Remove the mod (delete `BepInEx/plugins/AskaLogistics.dll`) and check the bug still happens before reporting it to them.
 
 ## License
 
 [PolyForm Noncommercial 1.0.0](LICENSE.md): free to use, change and share for non-commercial purposes.
-**Commercial use** (selling it, bundling it in a paid product, monetised services, …) needs a separate license – open an issue or contact [@mfechtner](https://github.com/mfechtner).
+**Commercial use is not permitted** – no selling it, bundling it in paid products or monetised services.
 
 The release zip includes BepInEx, which has its own license (LGPL-2.1).
 ASKA is a game by Sand Sailor Studio; this mod is not affiliated with them.
