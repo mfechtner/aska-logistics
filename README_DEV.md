@@ -92,6 +92,7 @@ src/AskaLogistics/
   Audit/ActivitySampler.cs   every N s: each villager's active quest, position, metres walked
   Audit/SupplyChainAudit.cs  checks → issue list + audit_<time>.md
   Audit/AuditPanel.cs        F8 on-screen panel (IMGUI)
+  Audit/ToolCheck.cs         worse tool than the best in storage
 README.md                    user-facing
 ROADMAP.md                   phases 2–4
 ```
@@ -106,6 +107,7 @@ ROADMAP.md                   phases 2–4
 - **No job**: villager without a workstation
 - **Idle villager**: idle more than `IdleWarnPercent`
 - **Stuck**: same activity and not moving for 6+ samples
+- **Worse tool** (#4, warning): worker holds a tool their job needs (`IsItemNeededByVillager`) while a higher `tier` of the same `category` is in storage. Unverified: inventory type found by reflection; check `/villager-items?name=X` first.
 - Gap: stock in workshop storages is **not** counted, only `ResourceStorage` slots.
 
 ## Game API
