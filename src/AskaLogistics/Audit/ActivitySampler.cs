@@ -16,12 +16,13 @@ internal static class ActivitySampler
         public string Name, Station, Activity, Complaints = "";
         public Vector3 Pos;
         public float Walked;
-        public int Samples, IdleSamples, StillStreak, IdleQuestStreak; // IdleQuestStreak: samples in a row in a *IdleQuest, moving or not
+        public int Samples, IdleSamples, StillStreak, IdleQuestStreak, ActivityStreak; // IdleQuestStreak: samples in a row in a *IdleQuest, moving or not
         public float IdlePercent => Samples == 0 ? 0 : 100f * IdleSamples / Samples;
         public bool Stuck => StillStreak >= StuckSamples;
     }
 
     internal static readonly Dictionary<int, Stats> ByVillager = new();
+    internal static readonly Dictionary<string, string> ComplaintType = new(); // complaint text → game type (ItemComplaint, StructureComplaint…)
     internal static readonly List<Villager> Villagers = new(); // refreshed every sample; read live positions from it
 
     /// The game's own complaint texts (Complaint.GetDescription), e.g. "Need a shovel". Type name if there is no text.
@@ -40,6 +41,7 @@ internal static class ActivitySampler
                 try { text = System.Text.RegularExpressions.Regex.Replace(c.GetDescription() ?? "", "<.*?>", "").Trim(); } catch { }
                 if (string.IsNullOrEmpty(text)) text = c.GetIl2CppType().Name.Replace("Complaint", "");
                 if (!names.Contains(text)) names.Add(text);
+                ComplaintType[text] = c.GetIl2CppType().Name;
             }
             return string.Join("; ", names);
         }
@@ -48,6 +50,10 @@ internal static class ActivitySampler
 
     /// Multiplayer: only the host (state authority over villagers) runs the AI. On a client the mod only shows info.
     internal static bool IsHost = true;
+
+    /// Idle = no quest or a station idle quest. Healers and guards wait by design, so their idle quests don't count.
+    internal static bool IsIdle(string activity) =>
+        activity == "Idle" || (activity.EndsWith("IdleQuest") && activity != "HealerIdleQuest" && activity != "IdleTowerQuest");
 
     internal static void Sample()
     {
@@ -72,9 +78,10 @@ internal static class ActivitySampler
                 s.Station = v.GetWorkstation()?.name;
                 s.Walked += moved;
                 s.Samples++;
-                if (quest == null) s.IdleSamples++;
+                if (IsIdle(activity)) s.IdleSamples++;
                 s.StillStreak = moved < StillMetres && activity == s.Activity ? s.StillStreak + 1 : 0;
-                s.IdleQuestStreak = activity.EndsWith("IdleQuest") ? s.IdleQuestStreak + 1 : 0;
+                s.IdleQuestStreak = IsIdle(activity) ? s.IdleQuestStreak + 1 : 0;
+                s.ActivityStreak = activity == s.Activity ? s.ActivityStreak + 1 : 0;
                 s.Activity = activity;
                 s.Complaints = ReadComplaints(v);
                 s.Pos = pos;

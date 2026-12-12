@@ -18,7 +18,7 @@ namespace AskaLogistics;
 public sealed class Plugin : BasePlugin
 {
     public const string Guid = "askalogistics";
-    public const string Version = "0.3.3";
+    public const string Version = "0.3.4";
 
     internal static new ManualLogSource Log;
     internal static string OutDir;

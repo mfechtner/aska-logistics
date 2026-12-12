@@ -155,8 +155,12 @@ internal static class AuditPanel
         // problems: one compact row each
         var issues = SupplyChainAudit.Last.Where(i => i.Severity > 0).ToList();
         y = Section(x, y, w, issues.Count == 0 ? "Problems · none" : "Problems", issues.Count == 0 ? Green : Red);
-        foreach (var i in issues.Take(10)) y = IssueRow(x, y, w, i);
-        if (issues.Count > 10) y = Hint(x, y, w, $"+{issues.Count - 10} more in BepInEx/AskaLogistics/audit_*.md");
+        var groups = GroupIssues(issues);
+        for (var gi = 0; gi < groups.Count; gi++)
+        {
+            if (y > Screen.height - 110) { y = Hint(x, y, w, $"+{groups.Count - gi} more in BepInEx/AskaLogistics/audit_*.md"); break; }
+            y = IssueRow(x, y, w, groups[gi]);
+        }
 
         // what the mod did on its own
         y = Section(xs, top, w, "Smart fixes", Green);
@@ -199,10 +203,30 @@ internal static class AuditPanel
         return y + h + 8;
     }
 
-    private static float IssueRow(float x, float y, float w, SupplyChainAudit.Issue i)
+    private sealed class IssueGroup { public int Severity; public string Text, Fix; public readonly List<string> Who = new(); }
+
+    /// Same problem text → one row listing everyone affected. Most severe first, then most affected.
+    private static List<IssueGroup> GroupIssues(List<SupplyChainAudit.Issue> issues)
     {
-        var c = i.Severity == 2 ? Red : Yellow;
-        var text = new GUIContent($"<b>{i.Text}</b>" + (i.Fix == null ? "" : $"  <color=#{Hex(Blue)}>→ {i.Fix}</color>"));
+        var byKey = new Dictionary<string, IssueGroup>(); // plain loop: tuple/anonymous LINQ keys trip the interop NullableAttribute clash
+        foreach (var i in issues)
+        {
+            var key = i.Severity + "|" + i.Text;
+            if (!byKey.TryGetValue(key, out var g)) byKey[key] = g = new IssueGroup { Severity = i.Severity, Text = i.Text, Fix = i.Fix };
+            if (i.Who != null && !g.Who.Contains(i.Who)) g.Who.Add(i.Who);
+        }
+        var list = byKey.Values.ToList();
+        list.Sort((a, b) => a.Severity != b.Severity ? b.Severity.CompareTo(a.Severity) : b.Who.Count.CompareTo(a.Who.Count));
+        return list;
+    }
+
+    private static float IssueRow(float x, float y, float w, IssueGroup g)
+    {
+        var c = g.Severity == 2 ? Red : Yellow;
+        var count = g.Who.Count > 1 ? $" <color=#{Hex(Grey)}>×{g.Who.Count}</color>" : "";
+        var who = g.Who.Count == 0 ? "" : $"\n<color=#{Hex(Grey)}>{string.Join(", ", g.Who)}</color>";
+        var fix = g.Fix == null ? "" : $"\n<color=#{Hex(Blue)}>→ {g.Fix}</color>";
+        var text = new GUIContent($"<b>{g.Text}</b>{count}{who}{fix}");
         var h = _body.CalcHeight(text, w - 20) + 8;
         Box(new Rect(x, y, w, h), Card);
         Box(new Rect(x, y, 4, h), c);

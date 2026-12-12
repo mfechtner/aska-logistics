@@ -14,8 +14,8 @@ internal static class SupplyChainAudit
 {
     internal sealed class Issue // severity: 2 = problem, 1 = warning, 0 = info
     {
-        public readonly int Severity; public readonly string Kind, Text, Fix;
-        public Issue(int severity, string kind, string text, string fix = null) { Severity = severity; Kind = kind; Text = text; Fix = fix; }
+        public readonly int Severity; public readonly string Kind, Text, Fix, Who; // Who: affected villager/hut/item; same Text → one row in the panel
+        public Issue(int severity, string kind, string text, string fix = null, string who = null) { Severity = severity; Kind = kind; Text = text; Fix = fix; Who = who; }
     }
 
     internal static List<Issue> Last = new();
@@ -35,7 +35,7 @@ internal static class SupplyChainAudit
             foreach (var v in UnityEngine.Object.FindObjectsOfType<Villager>())
             {
                 var ws = v.GetWorkstation();
-                if (ws == null) { issues.Add(new(1, "No job", v.GetName(), "Assign them to a workstation.")); continue; }
+                if (ws == null) { issues.Add(new(1, "No job", "No workplace", "Click the villager → Assign → pick a workplace.", v.GetName())); continue; }
                 workers[ws.Pointer] = workers.GetValueOrDefault(ws.Pointer) + 1;
             }
 
@@ -61,9 +61,9 @@ internal static class SupplyChainAudit
                 var n = workers.GetValueOrDefault(ws.Pointer);
                 if (ws.startingWorkerCapacity == 0) continue; // automatic station (e.g. MetalPartsCollector), never has workers
                 var onDemand = OnDemandStations.Contains(ws.GetIl2CppType().Name); // builders, healers, guards: idle is normal
-                if (active > 0 && n == 0) issues.Add(new(2, "No workers", $"{Nice(ws.name)}: {active} task(s) waiting, nobody assigned", "Assign villagers to it."));
-                if (active == 0 && n > 0 && !onDemand) issues.Add(new(1, "Idle station", $"{Nice(ws.name)}: {n} worker(s), no task to do",
-                    "Set a task quantity above 0, or move the workers elsewhere."));
+                if (active > 0 && n == 0) issues.Add(new(2, "No workers", "Tasks waiting, nobody assigned", "Open the building → Workers → add a villager (take one from an idle station below).", $"{Nice(ws.name)} ({active})"));
+                if (active == 0 && n > 0 && !onDemand) issues.Add(new(1, "Idle station", "Workers but no task",
+                    "Open the building → set a task quantity above 0. Nothing to make? Move the workers to a busy station.", $"{Nice(ws.name)} ({n})"));
             }
 
             // ── gatherer quotas (info only: gatherers are below quota most of the time) ──
@@ -84,47 +84,43 @@ internal static class SupplyChainAudit
                     else full.Add(info.Name);
                 }
                 // a full item: its gatherer stops collecting it until someone carries it away
-                if (full.Count > 0) issues.Add(new(1, "Hut full", $"{Nice(rs.name)}: {string.Join(", ", full)} at quota",
-                    "Add a warehouse worker, or raise the quota if you want more."));
+                if (full.Count > 0) issues.Add(new(1, "Hut full", "Hut full – gatherer stops collecting",
+                    "Add a worker to a warehouse (they empty huts), or open the hut and raise the quota.", $"{Nice(rs.name)}: {string.Join(", ", full)}"));
                 if (low.Count > 0) issues.Add(new(0, "Gathering", $"{Nice(rs.name)}: {string.Join(", ", low)}"));
             }
 
             // ── demand nobody gathers (crafted inputs like Iron Bar show here too: check the station that makes them) ──
             foreach (var n in AskaLogistics.Logistics.Demand.Needs.Where(n => !n.Gathered && n.MadeAt.Length == 0))
-                issues.Add(new(1, "Nobody supplies it", $"{n.Info.Name} {n.Stock}/{n.Needed} for {n.Stations}",
-                    "Add a quota at a gatherer, or a task at the station that makes it."));
+                issues.Add(new(1, "Nobody supplies it", "Needed for crafting, nobody supplies it",
+                    "Gathered item: open a gatherer hut → add a quota for it. Crafted item: add a task at the station that makes it.", $"{n.Info.Name} {n.Stock}/{n.Needed}"));
 
             // ── gatherers that search and find nothing (from SmartMarkers) ──
             foreach (var g in AskaLogistics.Logistics.SmartMarkers.RecentMisses(3)
                          .GroupBy(kv => Nice(ActivitySampler.ByVillager.Values.FirstOrDefault(v => v.Name == kv.Key)?.Station)))
-                issues.Add(new(2, "Nothing to find", $"{g.Key}: {string.Join(", ", g.Select(kv => kv.Key))} searched up to {Plugin.MaxSearchRadius.Value:0} m around the hut and its markers and found nothing",
-                    "Lower the quota of items that don't grow nearby (or that are full), or move the hut/markers closer to them."));
+                issues.Add(new(2, "Nothing to find", $"Nothing found within {Plugin.MaxSearchRadius.Value:0} m",
+                    "Open the hut → set the quota of these items to 0, or place a marker (or a new hut) where they grow.", $"{string.Join(", ", g.Select(kv => kv.Key))} ({g.Key})"));
 
             // ── complaints: the game's own text, grouped so 3 crafters with the same complaint are one row ──
             var mild = Plugin.MildComplaints.Value.Split(',').Select(m => m.Trim()).Where(m => m.Length > 0).ToArray();
-            var byComplaint = new Dictionary<string, List<string>>(); // plain loops: tuple LINQ trips the interop NullableAttribute clash
             foreach (var s in ActivitySampler.ByVillager.Values)
             {
                 if (!s.Activity.Contains("Complain")) continue;
                 foreach (var text in (s.Complaints.Length > 0 ? s.Complaints : "reason not readable").Split("; "))
-                {
-                    if (mild.Any(m => text.Contains(m))) continue;
-                    if (!byComplaint.TryGetValue(text, out var who)) byComplaint[text] = who = new List<string>();
-                    who.Add(s.Name);
-                }
+                    if (!mild.Any(m => text.Contains(m))) issues.Add(new(1, "Complaint", text, ComplaintFix(text), s.Name));
             }
-            foreach (var kv in byComplaint)
-                issues.Add(new(1, "Complaint", $"{kv.Key} ({string.Join(", ", kv.Value)})", null));
 
             // ── villager behaviour (from sampler) ──
             foreach (var s in ActivitySampler.ByVillager.Values)
             {
                 if (s.Samples >= 10 && s.IdlePercent > Plugin.IdleWarnPercent.Value)
-                    issues.Add(new(1, "Idle villager", $"{s.Name} ({Nice(s.Station)}): idle {s.IdlePercent:0}% of the time",
-                        "Check the station has tasks, tools and input items."));
+                    issues.Add(new(1, "Idle villager", $"Idle more than {Plugin.IdleWarnPercent.Value:0}% of the time",
+                        "Open their workplace: a task with quantity 0, or missing input items? Fix that, or move them to a busy station.", $"{s.Name} ({Nice(s.Station)})"));
+                if (s.Activity == "PrepareForWorkQuest" && s.ActivityStreak * Plugin.SampleSeconds.Value >= 180)
+                    issues.Add(new(2, "Can't start work", "Stuck preparing for work (3+ min)",
+                        "Usually missing tools or equipment for the job, or no free storage to drop things. Check the station's tool needs.", $"{s.Name} ({Nice(s.Station)})"));
                 if (s.Stuck && !s.Activity.Contains("Complain") && !Plugin.StuckIgnore.Value.Split(',').Contains(s.Activity))
-                    issues.Add(new(2, "Stuck", $"{s.Name} ({Nice(s.Station)}): '{s.Activity}', not moving for {s.StillStreak * Plugin.SampleSeconds.Value:0} s",
-                        "Go look: blocked path, unreachable storage or full inventory."));
+                    issues.Add(new(2, "Stuck", $"Not moving in {s.Activity.Replace("Quest", "")}",
+                        "Walk to them: a building or fence in their way, or a storage they can't reach? Quick fix: reassign them to another workplace and back.", $"{s.Name} ({Nice(s.Station)})"));
             }
         }
         catch (Exception e)
@@ -138,6 +134,28 @@ internal static class SupplyChainAudit
         Problems = Last.Count(i => i.Severity == 2);
         Warnings = Last.Count(i => i.Severity == 1);
         if (writeFile) Write();
+    }
+
+    /// A concrete "what to do" for a game complaint: by keyword first, then by the game's complaint type.
+    internal static string ComplaintFix(string text)
+    {
+        var t = text.ToLowerInvariant();
+        if (t.Contains("unsafe") || t.Contains("protection")) return "Build a guard tower or wall near their workplace and give it a guard.";
+        if (t.Contains("cold") || t.Contains("warm")) return "Put a fire (fire pit / brazier) near their home and workplace, or give them warmer clothes.";
+        if (t.Contains("hungry") || t.Contains("food")) return "Food must be in a storage they reach: check the cooking house has a worker and ingredients.";
+        if (t.Contains("thirsty") || t.Contains("water") || t.Contains("drink")) return "Build a well near homes, and keep drinks stocked.";
+        if (t.Contains("sleep") || t.Contains("bed") || t.Contains("home") || t.Contains("house")) return "Build more houses or beds.";
+        if (t.Contains("sick") || t.Contains("hurt") || t.Contains("injur")) return "Staff the healing house and keep it supplied.";
+        ActivitySampler.ComplaintType.TryGetValue(text, out var type);
+        return type switch
+        {
+            "ItemComplaint" or "ItemCategoryComplaint" or "ItemManifestComplaint" or "ComplexCategoryComplaint" =>
+                "Craft the item they name (tools at the Workshop) and put it in a storage near their workplace.",
+            "LoadoutsComplaint" => "Craft the equipment they ask for and put it in their workplace's storage.",
+            "StructureComplaint" => "Build the structure they ask for near their workplace or home.",
+            "FailedObjectiveComplaint" => "A basic need isn't met (food, water, sleep, warmth): check those buildings have workers and stock.",
+            _ => null,
+        };
     }
 
     /// "WoodCutter_L2(Clone)" → "WoodCutter L2"
@@ -158,7 +176,7 @@ internal static class SupplyChainAudit
             foreach (var g in Last.GroupBy(i => i.Kind))
             {
                 sb.AppendLine($"## {g.Key} ({g.Count()})");
-                foreach (var i in g) sb.AppendLine($"- {i.Text}" + (i.Fix != null ? $"  \n  → {i.Fix}" : ""));
+                foreach (var i in g) sb.AppendLine($"- {i.Text}" + (i.Who != null ? $": {i.Who}" : "") + (i.Fix != null ? $"  \n  → {i.Fix}" : ""));
                 sb.AppendLine();
             }
             sb.AppendLine("## Villagers");
