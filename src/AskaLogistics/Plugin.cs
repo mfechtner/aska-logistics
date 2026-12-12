@@ -41,6 +41,7 @@ public sealed class Plugin : BasePlugin
     internal static ConfigEntry<float> StorageWeight, CrowdPenalty, StickBonus, WorldSearchRadius, MaxSearchRadius;
     internal static ConfigEntry<bool> AutoPriority, IgnoreMarkers;
     internal static ConfigEntry<int> DemandBatches;
+    internal static ConfigEntry<float> TrendMinutes;
 
     public override void Load()
     {
@@ -83,6 +84,7 @@ public sealed class Plugin : BasePlugin
         AutoPriority = Config.Bind("Demand", "AutoPriority", true,
             "Raise a gatherer task to High while a crafting station needs that item; your own priority comes back after. false = show only.");
         DemandBatches = Config.Bind("Demand", "CraftsAhead", 1, "Demand = recipe inputs for this many crafts of every active task.");
+        TrendMinutes = Config.Bind("Demand", "TrendMinutes", 10f, "Stock trend window: change of each needed item over this many real-time minutes (min 2).");
         PanelKey = Config.Bind("UI", "PanelKey", KeyCode.F8, "Toggles the audit panel.");
 
         try
@@ -114,7 +116,7 @@ public sealed class Host : MonoBehaviour
 {
     public Host(IntPtr ptr) : base(ptr) { }
 
-    private float _nextSample, _nextAudit = 15f, _nextGuiError, _nextBorrow, _worldReadyAt = float.MaxValue;
+    private float _nextSample, _nextTrend, _nextAudit = 15f, _nextGuiError, _nextBorrow, _worldReadyAt = float.MaxValue;
     private (CursorLockMode, bool) _cursorAtOpen;
 
     public void Update()
@@ -140,8 +142,9 @@ public sealed class Host : MonoBehaviour
             }
             // World-ready gate: touching tasks while a save is still loading crashed the game.
             // Run audit/demand/tuning only once villagers have existed for 30 s.
-            if (ActivitySampler.Villagers.Count == 0) _worldReadyAt = float.MaxValue;
+            if (ActivitySampler.Villagers.Count == 0) { if (_worldReadyAt != float.MaxValue) Trend.Clear(); _worldReadyAt = float.MaxValue; }
             else if (_worldReadyAt == float.MaxValue) _worldReadyAt = now + 30f;
+            if (now >= _nextTrend && now >= _worldReadyAt) { _nextTrend = now + Trend.SampleSeconds; Guard.Run("Stock trend", Trend.Sample); }
             if (now >= _nextBorrow && now >= _worldReadyAt) { _nextBorrow = now + 30f; Guard.Run("Idle workers build", BorrowBuilders.Update); }
             if (now >= _nextAudit && now >= _worldReadyAt)
             {
