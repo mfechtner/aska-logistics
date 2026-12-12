@@ -23,6 +23,14 @@ Open an [issue](../../issues) here. Include `BepInEx/LogOutput.log` if something
 [ask not to receive bug reports from modded games](https://steamcommunity.com/app/1898300/discussions/0/687490526750995490/).
 Remove the mod (delete `BepInEx/plugins/AskaLogistics.dll`) and check the bug still happens before reporting it to them.
 
+## Support
+
+AskaLogistics is free and always will be. If it saves you time, you can
+[sponsor me on GitHub](https://github.com/sponsors/mfechtner).
+
+- Sponsoring is voluntary. You get nothing extra: no features, early builds or priority support.
+- The money goes to the mod's maintainer, not to Sand Sailor Studio or to contributors.
+
 ## License
 
 [PolyForm Noncommercial 1.0.0](LICENSE.md): free to use, change and share for non-commercial purposes.
