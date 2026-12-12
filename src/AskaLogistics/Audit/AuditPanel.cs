@@ -1,0 +1,277 @@
+using System.Collections.Generic;
+using System;
+using System.Linq;
+using AskaLogistics.Logistics;
+using SandSailorStudio.Inventory;
+using UnityEngine;
+
+namespace AskaLogistics.Audit;
+
+/// HUD pill (top right), F8 panel (cards, bars, tiles), F9 world overlay. Display only: the game owns the mouse.
+/// Flat shapes via Texture2D.whiteTexture tinted with GUI.color; labels get a 1 px shadow.
+internal static class AuditPanel
+{
+    internal static bool Visible;
+
+    // palette
+    private static readonly Color Bg = new(0.05f, 0.06f, 0.08f, 0.97f), Card = new(0.15f, 0.16f, 0.20f, 1f), Track = new(0.22f, 0.23f, 0.27f, 1f);
+    private static readonly Color Red = new(0.95f, 0.38f, 0.36f), Yellow = new(0.98f, 0.78f, 0.30f), Green = new(0.45f, 0.85f, 0.45f),
+        Cyan = new(0.35f, 0.85f, 0.88f), Blue = new(0.50f, 0.72f, 1f), Grey = new(0.80f, 0.82f, 0.86f);
+
+    private const float Pad = 24f;
+    private static GUIStyle _h1, _title, _body, _small, _chip, _hud;
+
+    // ── setup ─────────────────────────────────────────────
+    // Nothing is cached across frames: textures/styles we create get freed by IL2CPP's GC (ObjectCollectedException).
+    // Styles are rebuilt per OnGUI call (cheap), and all shapes use Texture2D.whiteTexture, which the engine owns.
+
+    private static void Init()
+    {
+        GUIStyle S(int size, Color c, bool bold = false, bool wrap = false)
+        {
+            var s = new GUIStyle(GUI.skin.label) { fontSize = size, richText = true, wordWrap = wrap, fontStyle = bold ? FontStyle.Bold : FontStyle.Normal, padding = new RectOffset(0, 0, 0, 0), margin = new RectOffset(0, 0, 0, 0) };
+            s.normal.textColor = c;
+            return s;
+        }
+        _h1 = S(24, Color.white, bold: true);
+        _title = S(18, Color.white, bold: true, wrap: true);
+        _body = S(16, new Color(0.93f, 0.94f, 0.96f), wrap: true);
+        _small = S(15, Grey, wrap: true);
+        _chip = S(14, Color.white, bold: true); _chip.alignment = TextAnchor.MiddleCenter;
+        _hud = S(17, Color.white, bold: true); _hud.alignment = TextAnchor.MiddleLeft;
+    }
+
+    // ── primitives ────────────────────────────────────────
+
+    /// Flat rect in colour c.
+    private static void Box(Rect r, Color c)
+    {
+        var old = GUI.color; GUI.color = c;
+        GUI.DrawTexture(r, Texture2D.whiteTexture);
+        GUI.color = old;
+    }
+
+    /// Status marker: a small square with a dark outline.
+    private static void Dot(Rect r, Color c) { Box(new Rect(r.x - 1, r.y - 1, r.width + 2, r.height + 2), new Color(0, 0, 0, c.a * 0.6f)); Box(r, c); }
+
+    /// Label with a 1 px dark shadow: readable on any background.
+    private static void L(Rect r, string text, GUIStyle style) => L(r, new GUIContent(text), style);
+    private static void L(Rect r, GUIContent content, GUIStyle style)
+    {
+        var shadow = new GUIStyle(style);
+        shadow.normal.textColor = new Color(0, 0, 0, 0.85f);
+        GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), System.Text.RegularExpressions.Regex.Replace(content.text, "</?color[^>]*>", ""), shadow);
+        GUI.Label(r, content, style);
+    }
+
+    private static string Hex(Color c) => ColorUtility.ToHtmlStringRGB(c);
+
+    private static float Chip(float right, float y, string text, Color c)
+    {
+        var w = _chip.CalcSize(new GUIContent(text)).x + 16;
+        var r = new Rect(right - w, y, w, 24);
+        Box(r, c);
+        L(r, text, _chip);
+        return w;
+    }
+
+
+    // ── HUD ───────────────────────────────────────────────
+
+    // Hotbar widget, looked up every 2 s (a game object, not ours, so caching the proxy is safe).
+    private static SSSGame.UI.QuickBarWidget _bar;
+    private static float _nextBarLookup;
+
+    /// Screen rect of the hotbar in GUI coordinates (y down), or null when it isn't shown.
+    private static Rect? HotbarRect()
+    {
+        if ((_bar == null || _bar.WasCollected) && Time.realtimeSinceStartup >= _nextBarLookup)
+        {
+            _nextBarLookup = Time.realtimeSinceStartup + 2f;
+            _bar = UnityEngine.Object.FindObjectOfType<SSSGame.UI.QuickBarWidget>();
+        }
+        if (_bar == null || _bar.WasCollected || !_bar.isActiveAndEnabled) return null;
+        var rt = _bar.GetComponent<RectTransform>();
+        if (rt == null) return null;
+        var c = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<Vector3>(4);
+        rt.GetWorldCorners(c);
+        var canvas = _bar.GetComponentInParent<Canvas>();
+        var cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+        Vector3 lo = c[0], hi = c[2]; // bottom-left, top-right
+        if (cam != null) { lo = cam.WorldToScreenPoint(lo); hi = cam.WorldToScreenPoint(hi); }
+        return new Rect(lo.x, Screen.height - hi.y, hi.x - lo.x, hi.y - lo.y);
+    }
+
+    /// Condensed status right of the hotbar: no background, shadowed text only.
+    internal static void DrawHud()
+    {
+        if (!Plugin.ShowHud.Value || Visible) return;
+        var bar = HotbarRect();
+        if (bar == null) return; // menu / loading / hotbar hidden: show nothing
+        Init();
+        var p = SupplyChainAudit.Problems; var wn = SupplyChainAudit.Warnings;
+        var finds = SmartMarkers.Finds;
+        var near = finds.Count == 0 ? 0 : 100 * finds.Count(f => f.Source != SmartMarkers.FindSource.Marker) / finds.Count;
+        var parts = new List<string>
+        {
+            p > 0 ? $"<color=#{Hex(Red)}>● {p} problem{(p == 1 ? "" : "s")}</color>" : wn > 0 ? $"<color=#{Hex(Yellow)}>● {wn} warn</color>" : $"<color=#{Hex(Green)}>● ok</color>",
+        };
+        if (!ActivitySampler.IsHost) parts.Add($"<color=#{Hex(Grey)}>view only</color>");
+        if (Guard.Off.Count > 0) parts.Add($"<color=#{Hex(Yellow)}>⚠ {Guard.Off.Count} off</color>");
+        if (Demand.Boosted.Count > 0) parts.Add($"↑{Demand.Boosted.Count} high");
+        if (finds.Count > 0) parts.Add($"{near}% near hut");
+        var text = string.Join($"<color=#{Hex(Grey)}> · </color>", parts) + $"<color=#{Hex(Grey)}>   {Plugin.PanelKey.Value}</color>";
+        var size = _small.CalcSize(new GUIContent(text));
+        var r = bar.Value;
+        // right of the hotbar, vertically centred; if no room, left of it
+        var x = r.xMax + 16;
+        if (x + size.x > Screen.width - 8) x = r.xMin - 16 - size.x;
+        L(new Rect(x, r.center.y - size.y / 2, size.x + 4, size.y), text, _small);
+    }
+
+    // ── panel ─────────────────────────────────────────────
+
+    internal static void Draw()
+    {
+        if (!Visible) return;
+        Init();
+        // full screen, two columns: problems + smart fixes left, crafting needs right
+        var x = 24f; var y = 24f; var W = Screen.width - 48f;
+        Box(new Rect(x, y, W, Screen.height - 48f), Bg);
+        x += Pad; y += Pad; var w = W - 2 * Pad;
+
+        // header
+        L(new Rect(x, y, w, 30), $"Logistics <size=15><color=#{Hex(Grey)}>v{Plugin.Version}</color></size>", _h1);
+        var p = SupplyChainAudit.Problems; var wn = SupplyChainAudit.Warnings;
+        var right = x + w;
+        right -= Chip(right, y + 3, p > 0 ? $"{p} problems" : "no problems", p > 0 ? Red : Green) + 6;
+        if (wn > 0) Chip(right, y + 3, $"{wn} warnings", Yellow);
+        y += 34;
+        y = Hint(x, y, w, "Watches your production chain, helps gatherers work closer to their hut, and raises the priority of " +
+                          $"items your crafting needs. Checked {SupplyChainAudit.LastRun:HH:mm} · {Plugin.PanelKey.Value} closes.");
+        y += 8;
+
+        var top = y; var colW = (w - 2 * Pad) / 3; var xs = x + colW + Pad; var x2 = xs + colW + Pad; w = colW; // 3 columns: problems | smart fixes | needs
+        // problems: one compact row each
+        var issues = SupplyChainAudit.Last.Where(i => i.Severity > 0).ToList();
+        y = Section(x, y, w, issues.Count == 0 ? "Problems · none" : "Problems", issues.Count == 0 ? Green : Red);
+        foreach (var i in issues.Take(10)) y = IssueRow(x, y, w, i);
+        if (issues.Count > 10) y = Hint(x, y, w, $"+{issues.Count - 10} more in BepInEx/AskaLogistics/audit_*.md");
+
+        // what the mod did on its own
+        y = Section(xs, top, w, "Smart fixes", Green);
+        if (!ActivitySampler.IsHost) y = Hint(xs, y, w, $"<color=#{Hex(Yellow)}>You are not the host:</color> the mod only shows information. The host's game runs the villagers – install it there to get the smart fixes.");
+        foreach (var f in SmartFixes())
+        {
+            var off = !Guard.On(f.guard);
+            var mark = off ? $"<color=#{Hex(Yellow)}>⚠</color>" : !f.enabled ? $"<color=#{Hex(Grey)}>–</color>" : f.acting ? $"<color=#{Hex(Green)}>✓</color>" : $"<color=#{Hex(Grey)}>○</color>";
+            var status = off ? $"off ({Guard.Off[f.guard]}) – game runs normally for this part" : !f.enabled ? "disabled in config" : f.status;
+            y = FixRow(xs, y, w, $"<b>{f.name}</b>  <color=#{Hex(Grey)}>{status}</color>", mark + "  ");
+            if (f.name.StartsWith("Raise") && !off) foreach (var b in Demand.Boosted) y = BoostRow(xs + 24, y, w - 24, b);
+        }
+        var listed = SmartFixes().Select(f => f.guard).ToHashSet();
+        foreach (var kv in Guard.Off.Where(kv => !listed.Contains(kv.Key)))
+            y = FixRow(xs, y, w, $"<b>{kv.Key}</b>  <color=#{Hex(Grey)}>off ({kv.Value}) – game runs normally for this part</color>", $"<color=#{Hex(Yellow)}>⚠</color>  ");
+
+        // right column: demand
+        var ry = Section(x2, top, w, "Needed for crafting", Blue);
+        if (Demand.Needs.Count == 0) Hint(x2, ry, w, "No active crafting task is short on anything.");
+        foreach (var n in Demand.Needs)
+        {
+            if (ry > Screen.height - 80) { Hint(x2, ry, w, "… more in /demand"); break; }
+            ry = NeedRow(x2, ry, w, n);
+        }
+
+    }
+
+    private static float Section(float x, float y, float w, string title, Color c)
+    {
+        Box(new Rect(x, y + 4, 5, 20), c);
+        L(new Rect(x + 14, y + 2, w, 26), title, _title);
+        return y + 30;
+    }
+
+    private static float Hint(float x, float y, float w, string text)
+    {
+        var c = new GUIContent(text);
+        var h = _small.CalcHeight(c, w);
+        L(new Rect(x, y, w, h), c, _small);
+        return y + h + 8;
+    }
+
+    private static float IssueRow(float x, float y, float w, SupplyChainAudit.Issue i)
+    {
+        var c = i.Severity == 2 ? Red : Yellow;
+        var text = new GUIContent($"<b>{i.Text}</b>" + (i.Fix == null ? "" : $"  <color=#{Hex(Blue)}>→ {i.Fix}</color>"));
+        var h = _body.CalcHeight(text, w - 20) + 8;
+        Box(new Rect(x, y, w, h), Card);
+        Box(new Rect(x, y, 4, h), c);
+        L(new Rect(x + 12, y + 4, w - 20, h), text, _body);
+        return y + h + 3;
+    }
+
+    private static float NeedRow(float x, float y, float w, Demand.Need n)
+    {
+        const float h = 30;
+        Box(new Rect(x, y, w, h), Card);
+        L(new Rect(x + 12, y + 4, w - 290, 24), $"<b>{n.Info.Name}</b> <color=#{Hex(Grey)}>for {n.Stations}</color>", _body);
+        var frac = n.Needed == 0 ? 1f : Mathf.Clamp01((float)n.Stock / n.Needed);
+        var bar = new Rect(x + w - 270, y + 11, 70, 8);
+        Box(bar, Track);
+        if (frac > 0) Box(new Rect(bar.x, bar.y, Mathf.Max(6, bar.width * frac), bar.height), frac < 0.34f ? Red : frac < 0.67f ? Yellow : Green);
+        L(new Rect(bar.xMax + 6, y + 4, 70, 24), $"{n.Stock}/{n.Needed}", _body);
+        if (Demand.Boosted.Any(b => b.Info.id == n.Info.id)) Chip(x + w - 6, y + 3, "↑ High", new Color(0.25f, 0.55f, 0.3f));
+        else if (!n.Gathered && n.MadeAt.Length > 0) Chip(x + w - 6, y + 3, "made at " + n.MadeAt, new Color(0.2f, 0.35f, 0.6f));
+        else if (!n.Gathered) Chip(x + w - 6, y + 3, "nobody supplies it", new Color(0.55f, 0.2f, 0.2f));
+        return y + h + 3;
+    }
+
+    /// One line per automatic action, so the player sees what the mod changed.
+    /// Every smart feature, always listed: ✓ acting now, ○ nothing to do, ⚠ off.
+    private static List<(string name, string guard, bool enabled, bool acting, string status)> SmartFixes()
+    {
+        var finds = SmartMarkers.Finds;
+        int near = finds.Count(f => f.Source != SmartMarkers.FindSource.Marker);
+        var widened = SmartMarkers.RecentMisses(1).Select(m => $"{m.Key} {Mathf.Min(Plugin.WorldSearchRadius.Value * (1 + m.Value), Plugin.MaxSearchRadius.Value):0} m").ToList();
+        return new()
+        {
+            ("Gather near the hut", "Smart gathering", Plugin.SmartMarkersEnabled.Value && Plugin.IgnoreMarkers.Value, near > 0,
+                near > 0 ? $"{near} of last {finds.Count} finds near the hut, avg haul {finds.Where(f => f.Source != SmartMarkers.FindSource.Marker).Average(f => f.Haul):0} m" : "no gathering yet"),
+            ("Smarter marker choice", "Smart gathering", Plugin.SmartMarkersEnabled.Value, SmartMarkers.Changed > 0,
+                SmartMarkers.Changed > 0 ? $"picked a closer marker {SmartMarkers.Changed}×" : "game's pick was already best"),
+            ("Search wider when nothing is close", "Wider search", Plugin.WorldSearchRadius.Value > 0, widened.Count > 0,
+                widened.Count > 0 ? string.Join(", ", widened) : "everyone finds things close by"),
+            ("Raise priority for crafting needs", "Auto priority", Plugin.AutoPriority.Value, Demand.Boosted.Count > 0,
+                Demand.Boosted.Count > 0 ? $"{Demand.Boosted.Count} gatherer task(s) raised to High" : "nothing short"),
+            ("Warehouse balance", "Auto priority", Plugin.WarehouseMaxShare.Value > 0, Demand.Paused.Count > 0,
+                Demand.WarehouseFill < 0 ? "no warehouse" : $"{Demand.WarehouseFill:P0} full · " + (Demand.Paused.Count == 0
+                    ? $"no item over {Plugin.WarehouseMaxShare.Value:0} %"
+                    : "paused " + string.Join(", ", Demand.Paused.Select(p => $"{p.Info.Name} ({p.Share:P0}, was {Demand.PriorityName(p.Original)})")))),
+            ("Idle workers help builders", "Idle workers build", Plugin.BorrowIdle.Value, BorrowBuilders.Loans.Count > 0,
+                BorrowBuilders.Loans.Count > 0 ? string.Join(", ", BorrowBuilders.Loans.Select(l => $"{l.V.GetName()} ({SupplyChainAudit.Nice(l.Home.name)})"))
+                    : $"nobody idle for {Plugin.BorrowIdleMinutes.Value:0} min, or nothing to build"),
+            ("Save safety", "Auto priority", true, false, "all changes are undone before the game saves"),
+        };
+    }
+
+    private static float BoostRow(float x, float y, float w, Demand.Boost b)
+    {
+        const float h = 28;
+        Box(new Rect(x, y, w, h), Card);
+        L(new Rect(x + 12, y + 3, w - 180, 24), $"<b>{b.Info.Name}</b> <color=#{Hex(Grey)}>at {b.Hut}</color>", _body);
+        var right = x + w - 6;
+        right -= Chip(right, y + 2, "High", new Color(0.25f, 0.55f, 0.3f)) + 4;
+        L(new Rect(right - 22, y + 3, 20, 24), "→", _body);
+        Chip(right - 26, y + 2, Demand.PriorityName(b.Original), Track);
+        return y + h + 3;
+    }
+
+    private static float FixRow(float x, float y, float w, string text, string mark = null)
+    {
+        var c = new GUIContent((mark ?? $"<color=#{Hex(Green)}>✓</color>  ") + text);
+        var h = _body.CalcHeight(c, w - 12) + 6;
+        L(new Rect(x + 4, y + 3, w - 12, h), c, _body);
+        return y + h;
+    }
+
+}

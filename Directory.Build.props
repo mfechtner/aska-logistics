@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <AskaGameDir Condition="'$(AskaGameDir)' == ''">$(HOME)/.local/share/Steam/steamapps/common/ASKA</AskaGameDir>
+    <BepInExCoreDir>$(AskaGameDir)/BepInEx/core</BepInExCoreDir>
+    <AskaInteropDir>$(AskaGameDir)/BepInEx/interop</AskaInteropDir>
+  </PropertyGroup>
+</Project>

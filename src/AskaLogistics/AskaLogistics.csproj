@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <NoWarn>$(NoWarn);CS0649;CS0169</NoWarn>
+    <DefineConstants Condition="'$(Dev)' == 'true'">$(DefineConstants);DEV</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(BepInExCoreDir)/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(BepInExCoreDir)/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(BepInExCoreDir)/BepInEx.Unity.Common.dll" Private="false" />
+    <Reference Include="$(BepInExCoreDir)/0Harmony.dll" Private="false" />
+    <Reference Include="$(BepInExCoreDir)/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(BepInExCoreDir)/Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(AskaInteropDir)/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(AskaInteropDir)/SandSailorStudio.dll" Private="false" />
+    <Reference Include="$(AskaInteropDir)/Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(AskaInteropDir)/Fusion.Runtime.dll" Private="false" />
+    <Reference Include="$(AskaInteropDir)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(AskaInteropDir)/UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="$(AskaInteropDir)/UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="$(AskaInteropDir)/UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="$(AskaInteropDir)/UnityEngine.InputLegacyModule.dll" Private="false" />
+  </ItemGroup>
+</Project>
