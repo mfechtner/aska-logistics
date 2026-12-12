@@ -92,6 +92,8 @@ src/AskaLogistics/
   Audit/ActivitySampler.cs   every N s: each villager's active quest, position, metres walked
   Audit/SupplyChainAudit.cs  checks → issue list + audit_<time>.md
   Audit/AuditPanel.cs        F8 on-screen panel (IMGUI)
+  Logistics/Demand.cs        recipe-input demand, auto priority, warehouse balance
+  Logistics/Trend.cs         stock of each needed item every 60 s → net change per TrendMinutes, runs-out time
 README.md                    user-facing
 ROADMAP.md                   phases 2–4
 ```
@@ -172,6 +174,8 @@ How to find them:
    - Add resource reservations, and "stick to marker until empty".
    - Every weight goes in config, with an on/off switch.
 5. Phase 3: count workshop storage, recipe-input demand, throughput per day.
+   - ✅ Stock trend (#3): net change over `TrendMinutes` (real time), `runs out` when falling. Dev: `/trend`.
+     Open: per game day (needs game clock API); split made vs used (needs crafting/gather patches).
 
 ## Rules for this codebase
 

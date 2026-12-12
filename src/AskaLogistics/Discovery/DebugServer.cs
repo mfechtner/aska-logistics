@@ -49,6 +49,12 @@ internal static class DebugServer
         }
     }
 
+    private static string TrendLine(int id)
+    {
+        var r = AskaLogistics.Logistics.Trend.Get(id);
+        return r == null || !r.Ready ? "measuring" : $"{r.PerWindow:+0;-0;0}/{AskaLogistics.Logistics.Trend.WindowMinutes:0}min runsOut={(r.RunsOutMin < 0 ? "-" : $"{r.RunsOutMin:0}min")}";
+    }
+
     internal static void Pump()
     {
         while (Pending.TryDequeue(out var req))
@@ -83,8 +89,11 @@ internal static class DebugServer
             case "/demand": // recompute demand + auto priority now
                 AskaLogistics.Logistics.Demand.Update();
                 return string.Join("\n", AskaLogistics.Logistics.Demand.Needs.Select(n =>
-                           $"{n.Info.Name} {n.Stock}/{n.Needed} gathered={n.Gathered} madeAt={n.MadeAt} for {n.Stations}")) +
+                           $"{n.Info.Name} {n.Stock}/{n.Needed} gathered={n.Gathered} madeAt={n.MadeAt} for {n.Stations} trend={TrendLine(n.Info.id)}")) +
                        "\nboosted: " + string.Join(", ", AskaLogistics.Logistics.Demand.Boosted);
+            case "/trend": // stock trend of every recipe input, short or not
+                AskaLogistics.Logistics.Trend.Sample();
+                return string.Join("\n", AskaLogistics.Logistics.Demand.All.Select(n => $"{n.Info.Name} stock={n.Stock} needed={n.Needed} {TrendLine(n.Info.id)}"));
             case "/stations": // every workstation, its workers and tasks
                 return DumpStations();
             case "/objects": // /objects?type=SSSGame.Villager[,limit]  (scene objects)
@@ -99,7 +108,7 @@ internal static class DebugServer
                 using (var r = new StreamReader(new FileStream(MethodTracer.LogPath, FileMode.OpenOrCreate, FileAccess.Read, FileShare.ReadWrite)))
                     return string.Join("\n", r.ReadToEnd().Split('\n').TakeLast(200));
             default:
-                return "routes: /audit /demand /villagers /markers /stations /methods?name=X /objects?type=Full.Name[,limit] /assets?type=… /set?x=Type,field,value /trace?m=Full.Type:Method /tracelog";
+                return "routes: /audit /demand /trend /villagers /markers /stations /methods?name=X /objects?type=Full.Name[,limit] /assets?type=… /set?x=Type,field,value /trace?m=Full.Type:Method /tracelog";
         }
     }
 
