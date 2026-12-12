@@ -12,6 +12,8 @@ namespace AskaLogistics.Audit;
 internal static class AuditPanel
 {
     internal static bool Visible;
+    internal enum Pages { Problems, Chain }
+    internal static Pages Page;
 
     // palette
     private static readonly Color Bg = new(0.05f, 0.06f, 0.08f, 0.97f), Card = new(0.15f, 0.16f, 0.20f, 1f), Track = new(0.22f, 0.23f, 0.27f, 1f);
@@ -19,7 +21,7 @@ internal static class AuditPanel
         Cyan = new(0.35f, 0.85f, 0.88f), Blue = new(0.50f, 0.72f, 1f), Grey = new(0.80f, 0.82f, 0.86f);
 
     private const float Pad = 24f;
-    private static GUIStyle _h1, _title, _body, _small, _chip, _hud;
+    private static GUIStyle _h1, _title, _body, _small, _chip, _hud, _cell;
 
     // ── setup ─────────────────────────────────────────────
     // Nothing is cached across frames: textures/styles we create get freed by IL2CPP's GC (ObjectCollectedException).
@@ -39,6 +41,7 @@ internal static class AuditPanel
         _small = S(15, Grey, wrap: true);
         _chip = S(14, Color.white, bold: true); _chip.alignment = TextAnchor.MiddleCenter;
         _hud = S(17, Color.white, bold: true); _hud.alignment = TextAnchor.MiddleLeft;
+        _cell = S(14, Color.white); _cell.clipping = TextClipping.Clip;
     }
 
     // ── primitives ────────────────────────────────────────
@@ -145,10 +148,18 @@ internal static class AuditPanel
         var p = SupplyChainAudit.Problems; var wn = SupplyChainAudit.Warnings;
         var right = x + w;
         right -= Chip(right, y + 3, p > 0 ? $"{p} problems" : "no problems", p > 0 ? Red : Green) + 6;
-        if (wn > 0) Chip(right, y + 3, $"{wn} warnings", Yellow);
+        if (wn > 0) right -= Chip(right, y + 3, $"{wn} warnings", Yellow) + 6;
+        Tabs(x + 260, y + 3);
         y += 34;
+        if (Page == Pages.Chain)
+        {
+            Legend(x + w, y);
+            y = Hint(x, y, w - 460, $"What your active crafting tasks need, from raw items (left) to products (right). {Plugin.PanelKey.Value}: next page · Esc closes.");
+            DrawChain(x, y + 8, w, Screen.height - 48f - Pad - (y + 8));
+            return;
+        }
         y = Hint(x, y, w, "Watches your production chain, helps gatherers work closer to their hut, and raises the priority of " +
-                          $"items your crafting needs. Checked {SupplyChainAudit.LastRun:HH:mm} · {Plugin.PanelKey.Value} closes.");
+                          $"items your crafting needs. Checked {SupplyChainAudit.LastRun:HH:mm} · {Plugin.PanelKey.Value}: next page · Esc closes.");
         y += 8;
 
         var top = y; var colW = (w - 2 * Pad) / 3; var xs = x + colW + Pad; var x2 = xs + colW + Pad; w = colW; // 3 columns: problems | smart fixes | needs
@@ -186,6 +197,100 @@ internal static class AuditPanel
             ry = NeedRow(x2, ry, w, n);
         }
 
+    }
+
+    /// "Problems | Chain" tabs: the current page is filled, the other outlined in grey.
+    private static void Tabs(float x, float y)
+    {
+        foreach (var (page, label) in new[] { (Pages.Problems, "Problems"), (Pages.Chain, "Chain") })
+        {
+            var wTab = _chip.CalcSize(new GUIContent(label)).x + 20;
+            var r = new Rect(x, y, wTab, 24);
+            if (page == Page) Box(r, Blue * new Color(0.6f, 0.6f, 0.6f, 1f));
+            else { Box(r, Track); Box(new Rect(r.x + 1, r.y + 1, r.width - 2, r.height - 2), Bg); }
+            L(r, label, _chip);
+            x += wTab + 6;
+        }
+    }
+
+    // ── chain page ────────────────────────────────────────
+
+    private static Color NodeColor(Chain.Node n) =>
+        n.Final ? Blue : !n.Supplied && n.In.Count == 0 ? Red : n.Short ? Yellow : Green;
+
+    /// Columns by crafting step, one box per item, right-angled lines from each input to its product.
+    private static void DrawChain(float x, float y, float w, float h)
+    {
+        var nodes = Chain.Nodes;
+        if (nodes.Count == 0) { Hint(x, y, w, "No active crafting task. Open a workshop and set a task quantity above 0."); return; }
+
+        const float gap = 56f, boxH = 50f, vgap = 10f, headH = 26f;
+        var cols = Chain.Columns;
+        var boxW = Mathf.Clamp((w - (cols - 1) * gap) / cols, 150f, 260f);
+        var maxRows = Mathf.Max(1, Mathf.FloorToInt((h - headH - 24) / (boxH + vgap)));
+
+        for (var d = 0; d < cols; d++)
+            L(new Rect(x + d * (boxW + gap), y, boxW, 22), d == 0 ? "<b>Raw</b>" : $"<b>Step {d}</b>", _small);
+        y += headH;
+
+        // place boxes (rows past the screen are counted, not drawn)
+        var rects = new Dictionary<Chain.Node, Rect>();
+        var hidden = new int[cols];
+        foreach (var n in nodes)
+        {
+            if (n.Row >= maxRows) { hidden[n.Depth]++; continue; }
+            rects[n] = new Rect(x + n.Depth * (boxW + gap), y + n.Row * (boxH + vgap), boxW, boxH);
+        }
+
+        // lines first, so boxes sit on top. An input that is short colours its lines, so bottlenecks stand out.
+        foreach (var kv in rects)
+        {
+            var to = kv.Value;
+            for (var i = 0; i < kv.Key.In.Count; i++)
+            {
+                var src = kv.Key.In[i];
+                if (!rects.TryGetValue(src, out var from)) continue;
+                var c = NodeColor(src);
+                var lineC = c == Green || c == Blue ? new Color(0.55f, 0.57f, 0.62f, 0.8f) : new Color(c.r, c.g, c.b, 0.9f);
+                var midX = from.xMax + gap / 2 + (kv.Key.Row % 3 - 1) * 5; // small offset: lines into different targets don't merge
+                Elbow(new Vector2(from.xMax, from.center.y), new Vector2(to.x, to.center.y), midX, lineC);
+            }
+        }
+
+        foreach (var kv in rects) NodeBox(kv.Value, kv.Key);
+        for (var d = 0; d < cols; d++)
+            if (hidden[d] > 0) L(new Rect(x + d * (boxW + gap), y + maxRows * (boxH + vgap), boxW, 20), $"+{hidden[d]} more", _small);
+    }
+
+    /// Colour key, right-aligned so it ends at `right`.
+    private static void Legend(float right, float y)
+    {
+        foreach (var (c, t) in new[] { (Blue, "product"), (Green, "enough"), (Yellow, "low"), (Red, "nobody supplies it") }.Reverse())
+        {
+            var tw = _small.CalcSize(new GUIContent(t)).x;
+            right -= tw + 4; L(new Rect(right, y, tw + 4, 20), t, _small);
+            right -= 16; Dot(new Rect(right, y + 5, 10, 10), c); right -= 14;
+        }
+    }
+
+    /// Right-angled line: across to midX, up or down, across to the target.
+    private static void Elbow(Vector2 a, Vector2 b, float midX, Color c)
+    {
+        const float t = 2f;
+        Box(new Rect(a.x, a.y - t / 2, midX - a.x, t), c);
+        Box(new Rect(midX - t / 2, Mathf.Min(a.y, b.y) - t / 2, t, Mathf.Abs(b.y - a.y) + t), c);
+        Box(new Rect(midX, b.y - t / 2, b.x - midX, t), c);
+    }
+
+    private static void NodeBox(Rect r, Chain.Node n)
+    {
+        var c = NodeColor(n);
+        Box(r, Card);
+        Box(new Rect(r.x, r.y, 4, r.height), c);
+        L(new Rect(r.x + 10, r.y + 4, r.width - 14, 20), $"<b>{n.Info.Name}</b>", _cell);
+        var stock = n.Final ? $"{n.Stock} in stock" : $"<color=#{Hex(c)}>{n.Stock}/{n.Needed}</color>";
+        var who = n.MadeAt.Length > 0 ? n.MadeAt : n.GatheredAt.Length > 0 ? n.GatheredAt : n.In.Count == 0 ? "nobody supplies it" : "";
+        L(new Rect(r.x + 10, r.y + 26, r.width - 14, 20), $"{stock} <color=#{Hex(Grey)}>· {who}</color>", _cell);
     }
 
     private static float Section(float x, float y, float w, string title, Color c)
