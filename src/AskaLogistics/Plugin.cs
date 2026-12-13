@@ -40,7 +40,7 @@ public sealed class Plugin : BasePlugin
     internal static ConfigEntry<bool> SmartMarkersEnabled;
     internal static ConfigEntry<float> StorageWeight, CrowdPenalty, StickBonus, WorldSearchRadius, MaxSearchRadius;
     internal static ConfigEntry<bool> AutoPriority, IgnoreMarkers;
-    internal static ConfigEntry<int> DemandBatches;
+    internal static ConfigEntry<int> DemandBatches, BoostBelowPercent;
 
     public override void Load()
     {
@@ -83,6 +83,7 @@ public sealed class Plugin : BasePlugin
         AutoPriority = Config.Bind("Demand", "AutoPriority", true,
             "Raise a gatherer task to High while a crafting station needs that item; your own priority comes back after. false = show only.");
         DemandBatches = Config.Bind("Demand", "CraftsAhead", 1, "Demand = recipe inputs for this many crafts of every active task.");
+        BoostBelowPercent = Config.Bind("Demand", "BoostBelowPercent", 75, "Raise a gatherer task to High only when stock is below this % of demand. It stays High until demand is fully covered.");
         PanelKey = Config.Bind("UI", "PanelKey", KeyCode.F8, "Toggles the audit panel.");
 
         try

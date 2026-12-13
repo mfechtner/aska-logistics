@@ -266,7 +266,7 @@ internal static class AuditPanel
             ("Search wider when nothing is close", "Wider search", Plugin.WorldSearchRadius.Value > 0, widened.Count > 0,
                 widened.Count > 0 ? string.Join(", ", widened) : "everyone finds things close by"),
             ("Raise priority for crafting needs", "Auto priority", Plugin.AutoPriority.Value, Demand.Boosted.Count > 0,
-                Demand.Boosted.Count > 0 ? $"{Demand.Boosted.Count} gatherer task(s) raised to High" : "nothing short"),
+                Demand.Boosted.Count > 0 ? $"{Demand.Boosted.Count} gatherer task(s) raised to High" : $"nothing below {Plugin.BoostBelowPercent.Value} %"),
             ("Warehouse balance", "Auto priority", Plugin.WarehouseMaxShare.Value > 0, Demand.Paused.Count > 0,
                 Demand.WarehouseFill < 0 ? "no warehouse" : $"{Demand.WarehouseFill:P0} full · " + (Demand.Paused.Count == 0
                     ? $"no item over {Plugin.WarehouseMaxShare.Value:0} %"

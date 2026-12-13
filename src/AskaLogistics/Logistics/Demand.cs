@@ -131,12 +131,13 @@ internal static class Demand
 
             // ── auto priority ──
             Boosted.Clear();
-            var short_ = new HashSet<int>(Needs.Select(n => n.Info.id));
+            var short_ = new HashSet<int>(Needs.Select(n => n.Info.id)); // below 100 %: keep an existing boost
+            var low = new HashSet<int>(Needs.Where(n => n.Stock * 100 < n.Needed * Plugin.BoostBelowPercent.Value).Select(n => n.Info.id)); // start a boost
             foreach (var (rs, t) in gathererTasks)
             {
                 var id = t.itemInfoQuantity.itemInfo.id;
                 var boosted = Overrides.TryGetValue(t.Pointer, out var o);
-                if (Plugin.AutoPriority.Value && _saveHookOk && ActivitySampler.IsHost && Time.realtimeSinceStartup >= _pausedUntil && short_.Contains(id) && t.priority != High && t.itemInfoQuantity.quantity > 0)
+                if (Plugin.AutoPriority.Value && _saveHookOk && ActivitySampler.IsHost && Time.realtimeSinceStartup >= _pausedUntil && (boosted ? short_ : low).Contains(id) && t.priority != High && t.itemInfoQuantity.quantity > 0)
                 {
                     if (!boosted) Overrides[t.Pointer] = (t, Key(rs, t), t.priority);
                     t.SetPriority(High);
