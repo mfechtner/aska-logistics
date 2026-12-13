@@ -219,53 +219,71 @@ internal static class AuditPanel
         n.Final ? Blue : !n.Supplied && n.In.Count == 0 ? Red : n.Short ? Yellow : Green;
 
     /// Columns by crafting step, one box per item, right-angled lines from each input to its product.
+    /// A step with more items than fit vertically wraps into extra sub-columns while there is width left.
     private static void DrawChain(float x, float y, float w, float h)
     {
         var nodes = Chain.Nodes;
         if (nodes.Count == 0) { Hint(x, y, w, "No active crafting task. Open a workshop and set a task quantity above 0."); return; }
 
-        const float gap = 56f, boxH = 50f, vgap = 10f, headH = 26f;
+        const float gap = 56f, subGap = 10f, boxH = 50f, vgap = 10f, headH = 26f;
         var cols = Chain.Columns;
-        var boxW = Mathf.Clamp((w - (cols - 1) * gap) / cols, 150f, 260f);
         var maxRows = Mathf.Max(1, Mathf.FloorToInt((h - headH - 24) / (boxH + vgap)));
+        var byCol = Enumerable.Range(0, cols).Select(d => nodes.Where(n => n.Depth == d).OrderBy(n => n.Row).ToList()).ToArray();
 
+        // sub-columns per step: as many as needed, then shrink the biggest steps until everything fits the width
+        var subs = byCol.Select(c => Mathf.Max(1, Mathf.CeilToInt(c.Count / (float)maxRows))).ToArray();
+        const float minW = 150f, maxW = 260f;
+        float Width(float bw) => subs.Sum(n => n * bw + (n - 1) * subGap) + (cols - 1) * gap;
+        while (Width(minW) > w && subs.Max() > 1) subs[Array.IndexOf(subs, subs.Max())]--;
+        var boxW = Mathf.Clamp((w - (cols - 1) * gap - subs.Sum(n => (n - 1) * subGap)) / subs.Sum(), minW, maxW);
+
+        var colX = new float[cols];
         for (var d = 0; d < cols; d++)
-            L(new Rect(x + d * (boxW + gap), y, boxW, 22), d == 0 ? "<b>Raw</b>" : $"<b>Step {d}</b>", _small);
+        {
+            colX[d] = d == 0 ? x : colX[d - 1] + subs[d - 1] * (boxW + subGap) - subGap + gap;
+            L(new Rect(colX[d], y, boxW, 22), d == 0 ? "<b>Raw</b>" : $"<b>Step {d}</b>", _small);
+        }
         y += headH;
 
-        // place boxes (rows past the screen are counted, not drawn)
+        // place boxes; rows past the screen are counted, not drawn
         var rects = new Dictionary<Chain.Node, Rect>();
+        var lane = new Dictionary<Chain.Node, int>();
         var hidden = new int[cols];
-        foreach (var n in nodes)
-        {
-            if (n.Row >= maxRows) { hidden[n.Depth]++; continue; }
-            rects[n] = new Rect(x + n.Depth * (boxW + gap), y + n.Row * (boxH + vgap), boxW, boxH);
-        }
+        for (var d = 0; d < cols; d++)
+            for (var i = 0; i < byCol[d].Count; i++)
+            {
+                var n = byCol[d][i];
+                lane[n] = i;
+                var sub = i / maxRows;
+                if (sub >= subs[d]) { hidden[d]++; continue; }
+                rects[n] = new Rect(colX[d] + sub * (boxW + subGap), y + i % maxRows * (boxH + vgap), boxW, boxH);
+            }
 
-        // lines first, so boxes sit on top. An input that is short colours its lines, so bottlenecks stand out.
+        // lines first, so boxes sit on top. Each product gets its own vertical lane in the gap before its step;
+        // lines from inputs that are fine are faint, lines from short inputs are coloured, so bottlenecks stand out.
+        const int lanes = 10;
         foreach (var kv in rects)
         {
             var to = kv.Value;
-            for (var i = 0; i < kv.Key.In.Count; i++)
+            var midX = colX[kv.Key.Depth] - gap + 6 + lane[kv.Key] % lanes * (gap - 12) / (lanes - 1);
+            foreach (var src in kv.Key.In)
             {
-                var src = kv.Key.In[i];
                 if (!rects.TryGetValue(src, out var from)) continue;
                 var c = NodeColor(src);
-                var lineC = c == Green || c == Blue ? new Color(0.55f, 0.57f, 0.62f, 0.8f) : new Color(c.r, c.g, c.b, 0.9f);
-                var midX = from.xMax + gap / 2 + (kv.Key.Row % 3 - 1) * 5; // small offset: lines into different targets don't merge
-                Elbow(new Vector2(from.xMax, from.center.y), new Vector2(to.x, to.center.y), midX, lineC);
+                var lineC = c == Green || c == Blue ? new Color(0.55f, 0.57f, 0.62f, 0.35f) : new Color(c.r, c.g, c.b, 0.9f);
+                Elbow(new Vector2(from.xMax, from.center.y), new Vector2(to.x, to.center.y), Mathf.Max(midX, from.xMax + 2), lineC);
             }
         }
 
         foreach (var kv in rects) NodeBox(kv.Value, kv.Key);
         for (var d = 0; d < cols; d++)
-            if (hidden[d] > 0) L(new Rect(x + d * (boxW + gap), y + maxRows * (boxH + vgap), boxW, 20), $"+{hidden[d]} more", _small);
+            if (hidden[d] > 0) L(new Rect(colX[d], y + maxRows * (boxH + vgap), boxW, 20), $"+{hidden[d]} more", _small);
     }
 
     /// Colour key, right-aligned so it ends at `right`.
     private static void Legend(float right, float y)
     {
-        foreach (var (c, t) in new[] { (Blue, "product"), (Green, "enough"), (Yellow, "low"), (Red, "nobody supplies it") }.Reverse())
+        foreach (var (c, t) in new[] { (Red, "nobody supplies it"), (Yellow, "low"), (Green, "enough"), (Blue, "product") }) // drawn right to left
         {
             var tw = _small.CalcSize(new GUIContent(t)).x;
             right -= tw + 4; L(new Rect(right, y, tw + 4, 20), t, _small);

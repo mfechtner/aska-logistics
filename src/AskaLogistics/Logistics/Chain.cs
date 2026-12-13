@@ -86,6 +86,7 @@ internal static class Chain
 
         // ── depth = longest path from a raw item; capped passes guard against recipe loops ──
         var nodes = byId.Values.ToList();
+        foreach (var n in nodes) if (n.MadeAt.Length > 0) n.Depth = 1; // crafted, even when its inputs can't be read (some cooking recipes, bloomery)
         for (var pass = 0; pass < nodes.Count; pass++)
         {
             var changed = false;
