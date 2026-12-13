@@ -85,6 +85,8 @@ internal static class DebugServer
                 return string.Join("\n", AskaLogistics.Logistics.Demand.Needs.Select(n =>
                            $"{n.Info.Name} {n.Stock}/{n.Needed} gathered={n.Gathered} madeAt={n.MadeAt} for {n.Stations}")) +
                        "\nboosted: " + string.Join(", ", AskaLogistics.Logistics.Demand.Boosted);
+            case "/villager-items": // /villager-items[?name=Bjorn] → inventory type + every tiered item held or needed by the job
+                return DumpVillagerItems(arg);
             case "/stations": // every workstation, its workers and tasks
                 return DumpStations();
             case "/objects": // /objects?type=SSSGame.Villager[,limit]  (scene objects)
@@ -99,7 +101,7 @@ internal static class DebugServer
                 using (var r = new StreamReader(new FileStream(MethodTracer.LogPath, FileMode.OpenOrCreate, FileAccess.Read, FileShare.ReadWrite)))
                     return string.Join("\n", r.ReadToEnd().Split('\n').TakeLast(200));
             default:
-                return "routes: /audit /demand /villagers /markers /stations /methods?name=X /objects?type=Full.Name[,limit] /assets?type=… /set?x=Type,field,value /trace?m=Full.Type:Method /tracelog";
+                return "routes: /audit /demand /villager-items?name=X /villagers /markers /stations /methods?name=X /objects?type=Full.Name[,limit] /assets?type=… /set?x=Type,field,value /trace?m=Full.Type:Method /tracelog";
         }
     }
 
@@ -119,6 +121,27 @@ internal static class DebugServer
                         sb.AppendLine($"{t.FullName}:{m.Name}({string.Join(", ", m.GetParameters().Select(p => p.ParameterType.Name + " " + p.Name))}) -> {m.ReturnType.Name}");
             }
         }
+        return sb.ToString();
+    }
+
+    private static string DumpVillagerItems(string name)
+    {
+        var sb = new StringBuilder();
+        var v = UnityEngine.Object.FindObjectsOfType<SSSGame.Villager>().FirstOrDefault(x => name.Length == 0 || x.GetName().Equals(name, StringComparison.OrdinalIgnoreCase));
+        var inv = v?.GetInventory();
+        sb.AppendLine($"GetInventory() of {v?.GetName()}: {(inv == null ? "null" : inv.GetType().FullName)}");
+        if (inv != null)
+            foreach (var p in inv.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public).OrderBy(p => p.Name))
+            {
+                if (p.GetIndexParameters().Length > 0 || p.DeclaringType?.Namespace?.StartsWith("UnityEngine") == true) continue;
+                string val;
+                try { val = Describe(p.GetValue(inv)); } catch (Exception e) { val = "<" + (e.InnerException ?? e).GetType().Name + ">"; }
+                sb.AppendLine($"   {p.Name} = {val}");
+            }
+        sb.AppendLine("villager | station | item | category | tier | held | needed by job | in storage");
+        foreach (var r in AskaLogistics.Audit.ToolCheck.Scan(name.Length == 0 ? null : name))
+            sb.AppendLine($"{r.Villager} | {r.Station} | {r.Item} | {r.Category} | {r.Tier} | {r.Held} | {r.Needed} | {r.Stock}");
+        sb.AppendLine("findings: " + string.Join("; ", AskaLogistics.Audit.ToolCheck.Run().Select(f => $"{f.Villager}: {f.Held} -> {f.Better}")));
         return sb.ToString();
     }
 

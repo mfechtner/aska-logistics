@@ -100,6 +100,17 @@ internal static class SupplyChainAudit
                 issues.Add(new(2, "Nothing to find", $"Nothing found within {Plugin.MaxSearchRadius.Value:0} m",
                     "Open the hut → set the quota of these items to 0, or place a marker (or a new hut) where they grow.", $"{string.Join(", ", g.Select(kv => kv.Key))} ({g.Key})"));
 
+            // ── worse tool than the best one in storage (rule A: fixable now) ──
+            if (Plugin.ToolCheckEnabled.Value && Guard.On("Tool check"))
+                try
+                {
+                    foreach (var f in ToolCheck.Run())
+                        issues.Add(new(1, "Worse tool", "Worse tool than you have",
+                            "The better tool is in storage: let them pick it up, or move it to their workplace's storage.",
+                            $"{f.Villager} ({f.Station}): {f.Held} – {f.Better} in storage"));
+                }
+                catch (Exception e) { Guard.Fail("Tool check", e); }
+
             // ── complaints: the game's own text, grouped so 3 crafters with the same complaint are one row ──
             var mild = Plugin.MildComplaints.Value.Split(',').Select(m => m.Trim()).Where(m => m.Length > 0).ToArray();
             foreach (var s in ActivitySampler.ByVillager.Values)

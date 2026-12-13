@@ -7,7 +7,7 @@ A [BepInEx](https://github.com/BepInEx/BepInEx) mod for **ASKA** that keeps your
 - **Idle workers help builders** while there is construction work.
 - **Warehouse balance:** one item can't fill the whole warehouse.
 - **Supply chain graph (press F8 again):** raw items → crafted → products, coloured by what's short and who supplies it.
-- **Problems at a glance (F8 / controller LB + View):** full huts, missing inputs, complaints in the game's own words, idle and stuck villagers.
+- **Problems at a glance (F8 / controller LB + View):** full huts, missing inputs, workers with a worse tool than one in storage, complaints in the game's own words, idle and stuck villagers.
 
 Save-safe: every change is undone before the game saves, so saves load without the mod.
 Multiplayer: only the host needs it.

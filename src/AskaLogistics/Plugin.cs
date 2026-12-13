@@ -31,6 +31,7 @@ public sealed class Plugin : BasePlugin
     internal static ConfigEntry<bool> BorrowIdle;
     internal static ConfigEntry<string> MildComplaints, PadCombo;
     internal static ConfigEntry<float> IdleWarnPercent;
+    internal static ConfigEntry<bool> ToolCheckEnabled;
     internal static ConfigEntry<KeyCode> PanelKey;
     internal static ConfigEntry<string> StuckIgnore;
 #if DEV
@@ -56,6 +57,7 @@ public sealed class Plugin : BasePlugin
         SampleSeconds = Config.Bind("Audit", "SampleSeconds", 5f, "How often villager activity is sampled.");
         AuditSeconds = Config.Bind("Audit", "AuditSeconds", 120f, "How often the audit runs and writes audit_<time>.md.");
         IdleWarnPercent = Config.Bind("Audit", "IdleWarnPercent", 50f, "Warn when a villager is idle more than this % of samples.");
+        ToolCheckEnabled = Config.Bind("Audit", "ToolCheck", true, "Warn when a worker uses a lower tool tier than one lying in storage.");
         StuckIgnore = Config.Bind("Audit", "StuckIgnoreQuests", "SleepAtHomeQuest,CraftingQuest,ComplainQuest",
             "Comma-separated quest types where standing still is normal (never reported as stuck).");
 #if DEV
