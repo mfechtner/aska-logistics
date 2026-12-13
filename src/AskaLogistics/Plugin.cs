@@ -85,7 +85,7 @@ public sealed class Plugin : BasePlugin
         AutoPriority = Config.Bind("Demand", "AutoPriority", true,
             "Raise a gatherer task to High while a crafting station needs that item; your own priority comes back after. false = show only.");
         DemandBatches = Config.Bind("Demand", "CraftsAhead", 1, "Demand = recipe inputs for this many crafts of every active task.");
-        PanelKey = Config.Bind("UI", "PanelKey", KeyCode.F8, "Toggles the audit panel.");
+        PanelKey = Config.Bind("UI", "PanelKey", KeyCode.F8, "Opens the panel, then switches Problems → Chain → closed. Esc closes.");
 
         try
         {
@@ -116,17 +116,30 @@ public sealed class Host : MonoBehaviour
 {
     public Host(IntPtr ptr) : base(ptr) { }
 
-    private float _nextSample, _nextAudit = 15f, _nextGuiError, _nextBorrow, _worldReadyAt = float.MaxValue;
+    private float _nextSample, _nextChain, _nextAudit = 15f, _nextGuiError, _nextBorrow, _worldReadyAt = float.MaxValue;
     private (CursorLockMode, bool) _cursorAtOpen;
 
     public void Update()
     {
         try
         {
-            if ((Input.GetKeyDown(Plugin.PanelKey.Value) || PadComboPressed()) && (AuditPanel.Visible = !AuditPanel.Visible))
+            // panel key cycles: closed → Problems → Chain → closed
+            if (Input.GetKeyDown(Plugin.PanelKey.Value) || PadComboPressed())
             {
-                _cursorAtOpen = (Cursor.lockState, Cursor.visible);
-                Guard.Run("Audit", () => SupplyChainAudit.Run(writeFile: false));
+                if (!AuditPanel.Visible)
+                {
+                    AuditPanel.Visible = true; AuditPanel.Page = AuditPanel.Pages.Problems;
+                    _cursorAtOpen = (Cursor.lockState, Cursor.visible);
+                    Guard.Run("Audit", () => SupplyChainAudit.Run(writeFile: false));
+                }
+                else if (AuditPanel.Page == AuditPanel.Pages.Problems) { AuditPanel.Page = AuditPanel.Pages.Chain; _nextChain = 0; }
+                else AuditPanel.Visible = false;
+            }
+            // chain graph: rebuilt every 5 s while shown (not in OnGUI, which runs several times per frame)
+            if (AuditPanel.Visible && AuditPanel.Page == AuditPanel.Pages.Chain && Time.realtimeSinceStartup >= _nextChain && Time.realtimeSinceStartup >= _worldReadyAt)
+            {
+                _nextChain = Time.realtimeSinceStartup + 5f;
+                Guard.Run("Chain graph", Chain.Build);
             }
             // close on Esc, or when the game opens a menu/overlay (it changes the cursor)
             if (AuditPanel.Visible && (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.JoystickButton1) || (Cursor.lockState, Cursor.visible) != _cursorAtOpen))
