@@ -5,6 +5,7 @@ A [BepInEx](https://github.com/BepInEx/BepInEx) mod for **ASKA** that keeps your
 - **Smarter gatherers:** they work close to their hut first, widen the search when nothing is near, and pick better markers.
 - **Priorities follow demand:** gatherer tasks for items your crafting needs are raised to High; your setting comes back when covered.
 - **Idle workers help builders** while there is construction work.
+- **Demand vs supply:** each needed item shows if its stock is rising or falling, and when it runs out.
 - **Warehouse balance:** one item can't fill the whole warehouse.
 - **Supply chain graph (press F8 again):** raw items → crafted → products, coloured by what's short and who supplies it.
 - **Problems at a glance (F8 / controller LB + View):** full huts, missing inputs, complaints in the game's own words, idle and stuck villagers.

@@ -357,11 +357,12 @@ internal static class AuditPanel
         return y + h + 3;
     }
 
+    /// Two lines: item, stock bar, who supplies it; then the stations that need it and the stock trend.
     private static float NeedRow(float x, float y, float w, Demand.Need n)
     {
-        const float h = 30;
+        const float h = 52;
         Box(new Rect(x, y, w, h), Card);
-        L(new Rect(x + 12, y + 4, w - 290, 24), $"<b>{n.Info.Name}</b> <color=#{Hex(Grey)}>for {n.Stations}</color>", _body);
+        L(new Rect(x + 12, y + 4, w - 290, 24), $"<b>{n.Info.Name}</b>", _body);
         var frac = n.Needed == 0 ? 1f : Mathf.Clamp01((float)n.Stock / n.Needed);
         var bar = new Rect(x + w - 270, y + 11, 70, 8);
         Box(bar, Track);
@@ -370,7 +371,23 @@ internal static class AuditPanel
         if (Demand.Boosted.Any(b => b.Info.id == n.Info.id)) Chip(x + w - 6, y + 3, "↑ High", new Color(0.25f, 0.55f, 0.3f));
         else if (!n.Gathered && n.MadeAt.Length > 0) Chip(x + w - 6, y + 3, "made at " + n.MadeAt, new Color(0.2f, 0.35f, 0.6f));
         else if (!n.Gathered) Chip(x + w - 6, y + 3, "nobody supplies it", new Color(0.55f, 0.2f, 0.2f));
+        var trend = TrendText(Trend.Get(n.Info.id));
+        var tw = _small.CalcSize(new GUIContent(trend)).x;
+        L(new Rect(x + 12, y + 29, w - tw - 36, 20), $"for {n.Stations}", _small);
+        L(new Rect(x + w - tw - 10, y + 29, tw + 4, 20), trend, _small);
         return y + h + 3;
+    }
+
+    /// "↓ −6 / 10 min · runs out ~25 min" (red), "↑ +12 / 10 min" (green), "→ steady", "measuring…" (grey).
+    private static string TrendText(Trend.Rate r)
+    {
+        var win = $"{Trend.WindowMinutes:0} min";
+        if (r == null || !r.Ready) return "measuring…";
+        var d = Mathf.RoundToInt(r.PerWindow);
+        if (d == 0) return "→ steady";
+        if (d > 0) return $"<color=#{Hex(Green)}>↑ +{d} / {win}</color>";
+        var outIn = r.RunsOutMin < 0 ? "" : r.RunsOutMin < 1 ? " · runs out now" : $" · runs out ~{(r.RunsOutMin < 60 ? $"{r.RunsOutMin:0} min" : $"{r.RunsOutMin / 60:0.#} h")}";
+        return $"<color=#{Hex(Red)}>↓ −{-d} / {win}{outIn}</color>";
     }
 
     /// One line per automatic action, so the player sees what the mod changed.

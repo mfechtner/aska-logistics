@@ -24,6 +24,7 @@ internal static class Demand
     internal static string PriorityName(int p) => p switch { 0 => "High", 1 => "Medium", 2 => "Low", _ => "None" };
 
     internal static List<Need> Needs = new();
+    internal static List<Need> All = new(); // every recipe input of an active task, short or not (Trend samples these)
     internal static readonly List<Boost> Boosted = new();
     internal sealed class Pause { public ItemInfo Info; public float Share; public int Original; }
     internal static readonly List<Pause> Paused = new(); // warehouse items paused because they fill too much space
@@ -76,15 +77,13 @@ internal static class Demand
         {
             var gathererTasks = new List<(ResourceStorage rs, ResourceStorageTaskData t)>();
             var warehouseTasks = new List<(ResourceStorage rs, ResourceStorageTaskData t)>();
-            var containers = new Dictionary<IntPtr, ItemContainer>();
+            var containers = StockContainers();
             foreach (var rs in UnityEngine.Object.FindObjectsOfType<ResourceStorage>())
             {
                 var gatherer = SupplyChainAudit.IsGatherer(rs);
                 for (var i = 0; rs._taskDatas != null && i < rs._taskDatas.Count; i++)
                 {
                     var t = rs._taskDatas[i]?.TryCast<ResourceStorageTaskData>();
-                    var c = t?.storageSupply?.interaction?.Container;
-                    if (c != null) containers[c.Pointer] = c;
                     if (t?.itemInfoQuantity?.itemInfo == null) continue;
                     if (gatherer) gathererTasks.Add((rs, t));
                     else if (rs.requiredMarkerType.ToString().Contains("SETTLEMENT")) warehouseTasks.Add((rs, t));
@@ -127,6 +126,7 @@ internal static class Demand
                 n.MadeAt = makers.GetValueOrDefault(n.Info.id, "");
                 if (n.MadeAt.Length == 0 && bloomery != null && n.Info.name.Contains("Bloom")) n.MadeAt = SupplyChainAudit.Nice(bloomery.name);
             }
+            All = needs.Values.ToList();
             Needs = needs.Values.Where(n => n.Stock < n.Needed).OrderBy(n => (float)n.Stock / n.Needed).ToList();
 
             // ── auto priority ──
@@ -189,6 +189,20 @@ internal static class Demand
             }
             if (paused) Paused.Add(new Pause { Info = info, Share = share, Original = Overrides[t.Pointer].original });
         }
+    }
+
+    /// Every ItemContainer behind a ResourceStorage task (warehouses, huts, plain storages), one entry each.
+    /// Note: workshop storage is not included (unknown API).
+    internal static Dictionary<IntPtr, ItemContainer> StockContainers()
+    {
+        var containers = new Dictionary<IntPtr, ItemContainer>();
+        foreach (var rs in UnityEngine.Object.FindObjectsOfType<ResourceStorage>())
+            for (var i = 0; rs._taskDatas != null && i < rs._taskDatas.Count; i++)
+            {
+                var c = rs._taskDatas[i]?.TryCast<ResourceStorageTaskData>()?.storageSupply?.interaction?.Container;
+                if (c != null) containers[c.Pointer] = c;
+            }
+        return containers;
     }
 
     private static void AddMaker(Dictionary<int, string> makers, int id, Workstation ws)
