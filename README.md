@@ -9,6 +9,10 @@ A [BepInEx](https://github.com/BepInEx/BepInEx) mod for **ASKA** that keeps your
 - **Supply chain graph (press F8 again):** raw items → crafted → products, coloured by what's short and who supplies it.
 - **Problems at a glance (F8 / controller LB + View):** full huts, missing inputs, complaints in the game's own words, idle and stuck villagers.
 
+![Problems page: issues, what the mod fixed, and what crafting needs](docs/problems.jpg)
+
+![Chain page: raw items → crafting steps → products, short inputs in yellow and red](docs/chain.jpg)
+
 Save-safe: every change is undone before the game saves, so saves load without the mod.
 Multiplayer: only the host needs it.
 
