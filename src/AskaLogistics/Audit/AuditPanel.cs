@@ -21,7 +21,7 @@ internal static class AuditPanel
         Cyan = new(0.35f, 0.85f, 0.88f), Blue = new(0.50f, 0.72f, 1f), Grey = new(0.80f, 0.82f, 0.86f);
 
     private const float Pad = 24f;
-    private static GUIStyle _h1, _title, _body, _small, _chip, _hud, _cell;
+    private static GUIStyle _h1, _title, _body, _small, _chip, _hud, _cell, _right;
 
     // ── setup ─────────────────────────────────────────────
     // Nothing is cached across frames: textures/styles we create get freed by IL2CPP's GC (ObjectCollectedException).
@@ -42,6 +42,7 @@ internal static class AuditPanel
         _chip = S(14, Color.white, bold: true); _chip.alignment = TextAnchor.MiddleCenter;
         _hud = S(17, Color.white, bold: true); _hud.alignment = TextAnchor.MiddleLeft;
         _cell = S(14, Color.white); _cell.clipping = TextClipping.Clip;
+        _right = S(14, Color.white); _right.alignment = TextAnchor.UpperRight;
     }
 
     // ── primitives ────────────────────────────────────────
@@ -218,66 +219,59 @@ internal static class AuditPanel
     private static Color NodeColor(Chain.Node n) =>
         n.Final ? Blue : !n.Supplied && n.In.Count == 0 ? Red : n.Short ? Yellow : Green;
 
-    /// Columns by crafting step, one box per item, right-angled lines from each input to its product.
-    /// A step with more items than fit vertically wraps into extra sub-columns while there is width left.
+    /// Layered graph: one column per crafting step, connected items grouped into bands, compact one-line boxes.
+    /// Spare width goes into the gaps, so every product gets its own line lane.
     private static void DrawChain(float x, float y, float w, float h)
     {
         var nodes = Chain.Nodes;
         if (nodes.Count == 0) { Hint(x, y, w, "No active crafting task. Open a workshop and set a task quantity above 0."); return; }
 
-        const float gap = 56f, subGap = 10f, boxH = 50f, vgap = 10f, headH = 26f;
+        const float boxH = 24f, vgap = 4f, bandGap = 12f, headH = 26f, boxW = 210f;
         var cols = Chain.Columns;
-        var maxRows = Mathf.Max(1, Mathf.FloorToInt((h - headH - 24) / (boxH + vgap)));
-        var byCol = Enumerable.Range(0, cols).Select(d => nodes.Where(n => n.Depth == d).OrderBy(n => n.Row).ToList()).ToArray();
+        var gap = cols > 1 ? Mathf.Clamp((w - cols * boxW) / (cols - 1), 40f, 400f) : 0f;
+        float RowY(Chain.Node n) => y + n.Row * (boxH + vgap) + n.Group * bandGap;
 
-        // sub-columns per step: as many as needed, then shrink the biggest steps until everything fits the width
-        var subs = byCol.Select(c => Mathf.Max(1, Mathf.CeilToInt(c.Count / (float)maxRows))).ToArray();
-        const float minW = 150f, maxW = 260f;
-        float Width(float bw) => subs.Sum(n => n * bw + (n - 1) * subGap) + (cols - 1) * gap;
-        while (Width(minW) > w && subs.Max() > 1) subs[Array.IndexOf(subs, subs.Max())]--;
-        var boxW = Mathf.Clamp((w - (cols - 1) * gap - subs.Sum(n => (n - 1) * subGap)) / subs.Sum(), minW, maxW);
-
-        var colX = new float[cols];
         for (var d = 0; d < cols; d++)
-        {
-            colX[d] = d == 0 ? x : colX[d - 1] + subs[d - 1] * (boxW + subGap) - subGap + gap;
-            L(new Rect(colX[d], y, boxW, 22), d == 0 ? "<b>Raw</b>" : $"<b>Step {d}</b>", _small);
-        }
+            L(new Rect(x + d * (boxW + gap), y, boxW, 22), d == 0 ? "<b>Raw</b>" : $"<b>Step {d}</b>", _small);
         y += headH;
 
-        // place boxes; rows past the screen are counted, not drawn
+        // place boxes; rows past the panel are counted, not drawn
         var rects = new Dictionary<Chain.Node, Rect>();
-        var lane = new Dictionary<Chain.Node, int>();
         var hidden = new int[cols];
-        for (var d = 0; d < cols; d++)
-            for (var i = 0; i < byCol[d].Count; i++)
-            {
-                var n = byCol[d][i];
-                lane[n] = i;
-                var sub = i / maxRows;
-                if (sub >= subs[d]) { hidden[d]++; continue; }
-                rects[n] = new Rect(colX[d] + sub * (boxW + subGap), y + i % maxRows * (boxH + vgap), boxW, boxH);
-            }
+        var bottom = y + h - headH - 24;
+        foreach (var n in nodes)
+        {
+            var r = new Rect(x + n.Depth * (boxW + gap), RowY(n), boxW, boxH);
+            if (r.yMax > bottom) hidden[n.Depth]++; else rects[n] = r;
+        }
 
-        // lines first, so boxes sit on top. Each product gets its own vertical lane in the gap before its step;
-        // lines from inputs that are fine are faint, lines from short inputs are coloured, so bottlenecks stand out.
-        const int lanes = 10;
+        // lines first, so boxes sit on top. Each product gets its own vertical lane, spread evenly over the gap before its
+        // column. Lane order avoids crossings: inputs above → lower targets further left; inputs below → the mirror.
+        // Lines from inputs that are fine are faint, from short inputs coloured, so bottlenecks stand out.
+        var laneX = new Dictionary<Chain.Node, float>();
+        foreach (var col in rects.Keys.Where(n => n.In.Any(rects.ContainsKey)).GroupBy(n => n.Depth))
+        {
+            float Dy(Chain.Node n) => n.Row - (float)n.In.Where(rects.ContainsKey).Average(i => i.Row);
+            var order = col.OrderBy(n => Dy(n) < 0 ? 0 : 1).ThenBy(n => Dy(n) < 0 ? n.Row : -n.Row).ToList();
+            var step = Mathf.Min(24f, (gap - 16) / Mathf.Max(1, order.Count - 1));
+            var left = col.Key * (boxW + gap) + x - gap / 2 - step * (order.Count - 1) / 2; // centred in the gap
+            for (var i = 0; i < order.Count; i++) laneX[order[i]] = left + i * step;
+        }
         foreach (var kv in rects)
         {
-            var to = kv.Value;
-            var midX = colX[kv.Key.Depth] - gap + 6 + lane[kv.Key] % lanes * (gap - 12) / (lanes - 1);
+            if (!laneX.TryGetValue(kv.Key, out var midX)) continue;
             foreach (var src in kv.Key.In)
             {
                 if (!rects.TryGetValue(src, out var from)) continue;
                 var c = NodeColor(src);
-                var lineC = c == Green || c == Blue ? new Color(0.55f, 0.57f, 0.62f, 0.35f) : new Color(c.r, c.g, c.b, 0.9f);
-                Elbow(new Vector2(from.xMax, from.center.y), new Vector2(to.x, to.center.y), Mathf.Max(midX, from.xMax + 2), lineC);
+                var lineC = c == Green || c == Blue ? new Color(0.55f, 0.57f, 0.62f, 0.45f) : new Color(c.r, c.g, c.b, 0.9f);
+                Elbow(new Vector2(from.xMax, from.center.y), new Vector2(kv.Value.x, kv.Value.center.y), Mathf.Max(midX, from.xMax + 4), lineC);
             }
         }
 
         foreach (var kv in rects) NodeBox(kv.Value, kv.Key);
         for (var d = 0; d < cols; d++)
-            if (hidden[d] > 0) L(new Rect(colX[d], y + maxRows * (boxH + vgap), boxW, 20), $"+{hidden[d]} more", _small);
+            if (hidden[d] > 0) L(new Rect(x + d * (boxW + gap), bottom + 4, boxW, 20), $"+{hidden[d]} more", _small);
     }
 
     /// Colour key, right-aligned so it ends at `right`.
@@ -300,15 +294,15 @@ internal static class AuditPanel
         Box(new Rect(midX, b.y - t / 2, b.x - midX, t), c);
     }
 
+    /// One line: colour bar, name, stock on the right (products: stock only; nobody supplies it: "none").
     private static void NodeBox(Rect r, Chain.Node n)
     {
         var c = NodeColor(n);
         Box(r, Card);
         Box(new Rect(r.x, r.y, 4, r.height), c);
-        L(new Rect(r.x + 10, r.y + 4, r.width - 14, 20), $"<b>{n.Info.Name}</b>", _cell);
-        var stock = n.Final ? $"{n.Stock} in stock" : $"<color=#{Hex(c)}>{n.Stock}/{n.Needed}</color>";
-        var who = n.MadeAt.Length > 0 ? n.MadeAt : n.GatheredAt.Length > 0 ? n.GatheredAt : n.In.Count == 0 ? "nobody supplies it" : "";
-        L(new Rect(r.x + 10, r.y + 26, r.width - 14, 20), $"{stock} <color=#{Hex(Grey)}>· {who}</color>", _cell);
+        var stock = n.Final ? $"{n.Stock}" : $"<color=#{Hex(c)}>{n.Stock}/{n.Needed}</color>";
+        L(new Rect(r.x + 8, r.y + 2, r.width - 60, 20), n.Info.Name, _cell);
+        L(new Rect(r.xMax - 60, r.y + 2, 56, 20), stock, _right);
     }
 
     private static float Section(float x, float y, float w, string title, Color c)

@@ -17,7 +17,7 @@ internal static class Chain
     internal sealed class Node
     {
         public ItemInfo Info;
-        public int Stock, Needed, Depth, Row;
+        public int Stock, Needed, Depth, Row, Group = -1; // Row counts across all bands
         public string MadeAt = "", GatheredAt = "";
         public readonly List<Node> In = new(), Out = new();
         public bool Final => Out.Count == 0;
@@ -26,7 +26,7 @@ internal static class Chain
     }
 
     internal static List<Node> Nodes = new();
-    internal static int Columns;
+    internal static int Columns, Rows, Groups;
 
     internal static void Build()
     {
@@ -96,22 +96,41 @@ internal static class Chain
             if (!changed) break;
         }
 
-        // ── rows: raw column by name; later columns follow the average row of their inputs (fewer crossings) ──
+        // ── groups: connected items form one band across all columns, biggest band on top ──
         Columns = nodes.Max(n => n.Depth) + 1;
-        for (var d = 0; d < Columns; d++)
+        var groups = new List<List<Node>>();
+        foreach (var start in nodes.OrderBy(n => n.Info.Name, StringComparer.OrdinalIgnoreCase))
         {
-            var col = nodes.Where(n => n.Depth == d).ToList();
-            col.Sort((a, b) =>
+            if (start.Group >= 0) continue;
+            var g = new List<Node>(); var todo = new Stack<Node>(); todo.Push(start); start.Group = 0;
+            while (todo.Count > 0)
             {
-                var c = Weight(a).CompareTo(Weight(b));
-                return c != 0 ? c : string.Compare(a.Info.Name, b.Info.Name, StringComparison.OrdinalIgnoreCase);
-            });
-            for (var r = 0; r < col.Count; r++) col[r].Row = r;
+                var n = todo.Pop(); g.Add(n);
+                foreach (var m in n.In.Concat(n.Out)) if (m.Group < 0) { m.Group = 0; todo.Push(m); }
+            }
+            groups.Add(g);
         }
+        groups = groups.OrderByDescending(g => g.Count).ToList();
+
+        // ── order inside a band: barycenter sweeps (each item moves towards the rows of its neighbours → straighter lines) ──
+        Rows = 0;
+        for (var gi = 0; gi < groups.Count; gi++)
+        {
+            var cols = Enumerable.Range(0, Columns).Select(d => groups[gi].Where(n => n.Depth == d)
+                .OrderBy(n => n.Info.Name, StringComparer.OrdinalIgnoreCase).ToList()).ToArray();
+            void Index() { foreach (var c in cols) for (var r = 0; r < c.Count; r++) c[r].Row = r; }
+            Index();
+            for (var sweep = 0; sweep < 6; sweep++)
+            {
+                for (var d = 1; d < Columns; d++) { cols[d] = cols[d].OrderBy(n => n.In.Count > 0 ? n.In.Average(i => i.Row) : n.Row).ToList(); Index(); }
+                for (var d = Columns - 2; d >= 0; d--) { cols[d] = cols[d].OrderBy(n => n.Out.Count > 0 ? n.Out.Average(o => o.Row) : n.Row).ToList(); Index(); }
+            }
+            foreach (var n in groups[gi]) { n.Group = gi; n.Row += Rows; } // band offset
+            Rows += cols.Max(c => c.Count);
+        }
+        Groups = groups.Count;
         Nodes = nodes;
     }
-
-    private static float Weight(Node n) => n.Depth == 0 || n.In.Count == 0 ? 0 : (float)n.In.Average(i => i.Row);
 
     private static void Add(ref string list, string name)
     {
