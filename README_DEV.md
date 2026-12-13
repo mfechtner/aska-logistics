@@ -91,7 +91,8 @@ src/AskaLogistics/
   Discovery/MethodTracer.cs  Harmony postfix on methods from config → trace.log
   Audit/ActivitySampler.cs   every N s: each villager's active quest, position, metres walked
   Audit/SupplyChainAudit.cs  checks → issue list + audit_<time>.md
-  Audit/AuditPanel.cs        F8 on-screen panel (IMGUI)
+  Audit/AuditPanel.cs        F8 on-screen panel (IMGUI): Problems page, Chain page (F8 cycles, Esc closes)
+  Logistics/Chain.cs         supply chain graph: recipe inputs → products of active tasks, column = crafting step
 README.md                    user-facing
 ROADMAP.md                   phases 2–4
 ```
